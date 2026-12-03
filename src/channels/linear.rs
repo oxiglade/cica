@@ -95,8 +95,6 @@ struct User {
 struct Comment {
     #[serde(default)]
     body: Option<String>,
-    #[serde(default)]
-    user: Option<User>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -161,8 +159,7 @@ impl AgentSessionEvent {
             return None;
         }
 
-        // On `created` the triggering text is the comment that mentioned us; on
-        // `prompted` it arrives as the activity body.
+        // Linear sends the prompt and its author as `agentActivity` on both actions.
         let prompt = self
             .agent_activity
             .as_ref()
@@ -176,24 +173,11 @@ impl AgentSessionEvent {
             })
             .unwrap_or_default();
 
-        let (user_id, commenter) = match self.action.as_str() {
-            "prompted" => {
-                let activity = self.agent_activity.as_ref();
-                let id = activity.and_then(|a| a.user_id.as_deref());
-                let user = activity
-                    .and_then(|a| a.user.as_ref())
-                    .filter(|u| Some(u.id.as_str()) == id);
-                (id, user)
-            }
-            _ => {
-                let user = self
-                    .agent_session
-                    .comment
-                    .as_ref()
-                    .and_then(|c| c.user.as_ref());
-                (user.map(|u| u.id.as_str()), user)
-            }
-        };
+        let activity = self.agent_activity.as_ref();
+        let user_id = activity.and_then(|a| a.user_id.as_deref());
+        let author = activity
+            .and_then(|a| a.user.as_ref())
+            .filter(|u| Some(u.id.as_str()) == user_id);
         let Some(user_id) = user_id.filter(|id| !id.trim().is_empty()) else {
             warn!(session = %self.agent_session.id, "Refusing Linear event without a principal");
             return None;
@@ -205,8 +189,8 @@ impl AgentSessionEvent {
             issue_id: issue.id.clone(),
             issue_ref: issue.identifier.clone().unwrap_or_else(|| issue.id.clone()),
             user_id: user_id.to_string(),
-            user_email: commenter.and_then(|u| u.email.clone()),
-            user_name: commenter.and_then(|u| u.display_name.clone().or(u.name.clone())),
+            user_email: author.and_then(|u| u.email.clone()),
+            user_name: author.and_then(|u| u.display_name.clone().or(u.name.clone())),
             title: issue.title.clone(),
             prompt: strip_leading_mentions(&prompt),
             context: self.prompt_context.clone(),
@@ -1478,6 +1462,7 @@ mod tests {
         let (state, mut jobs) = webhook_state(&paths);
         let mut payload: serde_json::Value = serde_json::from_str(CREATED).unwrap();
         payload["action"] = json!("prompted");
+        payload["agentActivity"] = serde_json::Value::Null;
         let (headers, body) = signed_payload(payload);
         assert_eq!(webhook(State(state), headers, body).await, StatusCode::OK);
         assert!(!matches!(
@@ -1861,9 +1846,17 @@ mod tests {
         "issue": { "id": "iss_abc", "identifier": "ENG-123", "title": "Trigger the agent" },
         "creator": { "id": "usr_1", "email": "Alice@Example.com", "name": "Alice Smith" },
         "comment": {
+          "id": "cmt_1",
           "body": "@Cica what does this ticket decide?",
-          "user": { "id": "usr_1", "email": "Alice@Example.com", "displayName": "alice" }
+          "userId": "usr_1",
+          "issueId": "iss_abc"
         }
+      },
+      "agentActivity": {
+        "id": "act_1",
+        "userId": "usr_1",
+        "user": { "id": "usr_1", "email": "Alice@Example.com", "name": "Alice Smith" },
+        "content": { "type": "prompt", "body": "@Cica what does this ticket decide?" }
       },
       "promptContext": "<issue>ENG-123</issue>"
     }"#;
@@ -1905,9 +1898,9 @@ mod tests {
     }
 
     #[test]
-    fn created_without_comment_author_is_refused() {
+    fn created_without_activity_author_is_refused() {
         let mut payload: serde_json::Value = serde_json::from_str(CREATED).unwrap();
-        payload["agentSession"]["comment"]["user"] = serde_json::Value::Null;
+        payload["agentActivity"] = serde_json::Value::Null;
         let event: AgentSessionEvent = serde_json::from_value(payload).unwrap();
         assert!(event.to_invocation().is_none());
     }
@@ -1922,7 +1915,7 @@ mod tests {
         assert_eq!(inv.issue_ref, "ENG-123");
         assert_eq!(inv.user_id, "usr_1");
         assert_eq!(inv.user_email.as_deref(), Some("Alice@Example.com"));
-        assert_eq!(inv.user_name.as_deref(), Some("alice"));
+        assert_eq!(inv.user_name.as_deref(), Some("Alice Smith"));
         assert_eq!(inv.title.as_deref(), Some("Trigger the agent"));
         assert_eq!(inv.prompt, "what does this ticket decide?");
         assert_eq!(inv.context.as_deref(), Some("<issue>ENG-123</issue>"));
