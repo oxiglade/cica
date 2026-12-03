@@ -209,7 +209,7 @@ Requires a build with `--features fargate`.
 
 ## Worker command
 
-Launchers run `cica worker --session <affinity_id> --worker-id <id> --idle-secs <n> --turn-timeout-secs <n>`. The hidden `--turn <id>` compatibility mode remains available for old routers during rollout. Launchers may also pass these path overrides:
+Launchers run `cica worker --session=<affinity_id> --worker-id <id> --idle-secs <n> --turn-timeout-secs <n>`. The hidden `--turn <id>` compatibility mode remains available for old routers during rollout. Launchers may also pass these path overrides:
 
 | Flag | Meaning |
 |---|---|
