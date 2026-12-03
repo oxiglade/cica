@@ -25,7 +25,7 @@ The same code runs both ways. Cloud mode is what the rest of this document expla
 > reverse proxy in front) but it always verifies the webhook HMAC itself, and
 > refuses to start without a signing secret.
 
-**Worker (hands).** A session-affine process (`cica worker --session <affinity_id> ...`). It:
+**Worker (hands).** A session-affine process (`cica worker --session=<affinity_id> ...`). It:
 
 - Reads a `TurnJob` from the store.
 - **Hydrates** the session, memory, and skills it needs from the store.
