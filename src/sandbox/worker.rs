@@ -257,8 +257,8 @@ impl WorkerSpec {
     pub fn args(&self) -> Vec<String> {
         vec![
             "worker".into(),
-            "--session".into(),
-            self.session.clone(),
+            // Affinity ids are URL-safe base64, so one can start with `-`.
+            format!("--session={}", self.session),
             "--worker-id".into(),
             self.worker_id.clone(),
             "--idle-secs".into(),
@@ -1603,14 +1603,27 @@ mod tests {
     }
 
     #[test]
+    fn a_session_starting_with_a_hyphen_parses_as_the_session() {
+        use clap::Parser;
+        let mut spec = worker_spec();
+        spec.session = "-Zsession".into();
+        let cli =
+            crate::Cli::try_parse_from(std::iter::once("cica".to_string()).chain(spec.args()))
+                .unwrap();
+        let Some(crate::Commands::Worker { session, .. }) = cli.command else {
+            panic!("not a worker command");
+        };
+        assert_eq!(session.as_deref(), Some("-Zsession"));
+    }
+
+    #[test]
     fn worker_spec_builds_worker_args() {
         assert_eq!(worker_spec().start_timeout, Duration::from_secs(180));
         assert_eq!(
             worker_spec().args(),
             [
                 "worker",
-                "--session",
-                "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG",
+                "--session=abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG",
                 "--worker-id",
                 "worker-1",
                 "--idle-secs",
