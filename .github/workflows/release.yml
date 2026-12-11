@@ -16,11 +16,13 @@ jobs:
     strategy:
       matrix:
         include:
-          - os: ubuntu-latest
+          # Not ubuntu-latest: the binary needs the runner's glibc, and the
+          # worker image runs it on ubuntu:24.04 (glibc 2.39), see Dockerfile.
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             name: cica-linux-x86_64
             features: ""
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             name: cica-linux-x86_64-cloud
             features: "--features cloud"
